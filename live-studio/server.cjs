@@ -35,7 +35,12 @@ createServer((req,res)=>{
  conn.on('error',()=>send('warn'))
  conn.on('disconnected',()=>end('lost'))
  conn.on('streamEnd',()=>end('finished'))
- for(const event of ['chat','member'])conn.on(event,d=>send(event,String(d.comment||'').slice(0,300),String(d.user?.nickname||d.user?.uniqueId||'Khách').slice(0,50)))
+ for(const event of ['chat','member'])conn.on(event,d=>{
+ const name=String(d.user?.nickname||d.user?.uniqueId||'Khách').slice(0,50)
+ const text=[d.comment,d.comment?.text,d.content?.text,d.content,d.text,d.message?.comment,d.message?.text,d.data?.comment].find(v=>typeof v==='string'&&v.trim())
+ if(event==='chat'&&!text)return send('empty',null,name)
+ send(event,event==='chat'?text.trim().slice(0,300):'',name)
+ })
  conn.on('roomUser',d=>send('view',Number(d.viewerCount)||0))
  conn.connect().then(()=>{clearTimeout(timer);if(done)close();else send('ready')}).catch(()=>end('failed'))
  }catch{end('failed')}
