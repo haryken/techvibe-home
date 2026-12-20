@@ -5,6 +5,11 @@
 <header><div><i>◈</i> TechVibe Home</div><small id="state" role="status">● Chưa kết nối</small></header>
 <div class="row"><div><h1>Live Studio</h1><p>TikTok LIVE &nbsp; × &nbsp; XiaoZhi</p></div><button id="demo">▷ Chạy thử dữ liệu mẫu</button></div>
 <main><section><h3>Cấu hình phiên live</h3>
+<details id="auth"><summary id="authTitle">Cấu hình riêng</summary>
+<small>Chỉ mở trên thiết bị cá nhân. Quyền truy cập có hiệu lực 30 ngày.</small>
+<input type="password" id="access" autocomplete="off" placeholder="Mã truy cập riêng">
+<button id="unlock">Mở khóa</button></details>
+<small id="privateHint"></small>
 <label>Tài khoản TikTok<input id="user" placeholder="@ten_tai_khoan" maxlength="25"></label>
 <label>Điểm cuối MCP XiaoZhi · tùy chọn<input type="password" id="url" autocomplete="off" placeholder="wss://api.xiaozhi.me/mcp/?token=…"></label>
 <small id="robot">MCP chưa kết nối</small>
@@ -15,7 +20,7 @@
 <button id="testChat">Gửi bình luận thử cho robot</button>
 <p id="hint" style="font-size:13px">Giữ trang mở và nói với robot một lần. Web sẽ thử gửi qua sampling nếu XiaoZhi hỗ trợ. Việc phát tiếng phụ thuộc vào phiên thoại của robot.</p>
 <small>“Bắt đầu trực TikTok. Gọi tiktok_wait liên tục. Chào người mới, đọc và tự trả lời bình luận, cảm ơn người tặng quà theo tên, loại quà và số lượng. Nói xong gọi lại tiktok_wait cho tới khi tôi bảo dừng.”</small>
-<details><summary>Hướng dẫn kết nối</summary><small>Lấy điểm cuối MCP trong cấu hình vai trò XiaoZhi.me. Giữ trang mở. Nếu robot ngừng nói sau khi phiên thoại đóng, đánh thức robot để bắt đầu lại. Hỏi “Dùng tiktok_members đọc danh sách người mới vào” để nghe tối đa 20 tên gần đây. Token chỉ dùng trong trình duyệt.</small></details>
+<details><summary>Hướng dẫn kết nối</summary><small>Lấy điểm cuối MCP trong cấu hình vai trò XiaoZhi.me. Giữ trang mở. Nếu robot ngừng nói sau khi phiên thoại đóng, đánh thức robot để bắt đầu lại. Hỏi “Dùng tiktok_members đọc danh sách người mới vào” để nghe tối đa 20 tên gần đây. Điểm cuối nhập thủ công chỉ dùng trong trình duyệt.</small></details>
 <label>Từ khóa cần có<input id="keyword" placeholder="Để trống để nhận tất cả"></label>
 <label>Khoảng cách giữa các câu (giây)<input type="number" min="1" max="60" value="2" id="delay"></label>
 <label><input type="checkbox" id="thanks" checked>Tự động cảm ơn người tặng quà</label><br>
@@ -198,9 +203,33 @@ async function speak(s,t,hello){
  const u=new SpeechSynthesisUtterance(t);u.lang='vi-VN';u.onerror=()=>{if(s===session)log('Kiểm tra giọng đọc tiếng Việt')};speechSynthesis.speak(u)
  }catch{if(s===session)log('Kiểm tra API key, model và hạn mức Gemini')}finally{s.busy=false}
 }
-function start(demo){
+let owner=false
+function privateMode(value){
+ owner=value
+ set('authTitle',owner?'Cấu hình riêng · Đã mở khóa':'Cấu hình riêng')
+ set('privateHint',owner?'Để trống từng ô để dùng giá trị riêng đã lưu. ':'')
+ $('access').hidden=owner
+ set('unlock',owner?'Đăng xuất thiết bị':'Mở khóa')
+ $('auth').open=false
+}
+const authReady=fetch('/private').then(r=>r.text()).then(t=>privateMode(t==='yes')).catch(()=>privateMode(false))
+$('unlock').onclick=async()=>{
+ await authReady
+ const key=owner?'logout':val('access')
+ $('access').value=''
+ if(!key||(!owner&&key==='logout'))return set('notice','Nhập mã truy cập.')
+ try{
+ const result=await fetch('/private',{method:'POST',headers:{'X-Studio-Key':key}})
+ if(!result.ok)throw Error()
+ if(session)stop()
+ privateMode(key!=='logout');set('notice','')
+ }catch{set('notice','Không mở được cấu hình riêng. Kiểm tra mã truy cập.')}
+}
+async function start(demo){
+ await authReady
+ if(session)return
  const user=val('user').replace(/^@/,'')
- if(!demo&&!/^[a-zA-Z0-9_.]{1,24}$/.test(user))return set('notice','Nhập đúng tên tài khoản TikTok.')
+ if(!demo&&!(owner&&!user)&&!/^[a-zA-Z0-9_.]{1,24}$/.test(user))return set('notice','Nhập đúng tên tài khoản TikTok.')
  if(!demo&&val('url')&&!/^wss:\/\/api\.xiaozhi\.me\/mcp\/?\?token=[^\s&#]+$/.test(val('url')))return set('notice','Kiểm tra lại điểm cuối MCP của api.xiaozhi.me.')
  const s=session={demo,abort:new AbortController(),history:[],queue:[],audio:[],members:[],names:[],next:0,read:0,sent:0,count:0,joins:0,gifts:0,time:Date.now(),last:Date.now()}
  for(let id of ['gifts','count','views','joins','sent'])set(id,0)
@@ -249,7 +278,8 @@ function start(demo){
  if(demo){log('Dữ liệu mẫu · không gửi tới robot hoặc Gemini');sample()}
  else{
  if(val('url'))mcp(s,val('url'))
- s.source=new EventSource('/live/'+user)
+ else if(owner)mcp(s,'wss://'+location.host+'/private/mcp')
+ s.source=new EventSource(user?'/live/'+user:'/private/live')
  s.source.onmessage=e=>event(JSON.parse(e.data))
  s.source.onerror=()=>{if(session===s)stop('Kết nối bị ngắt. Hãy thử lại sau.')}
  }
