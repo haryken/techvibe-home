@@ -3,7 +3,7 @@ const {TikTokLiveConnection}=require('tiktok-live-connector')
 let active=0,starts=0
 setInterval(()=>starts=0,60000).unref()
 const {WebSocketServer,WebSocket}=require('ws')
-const {createHmac,timingSafeEqual}=require('crypto')
+const {createHash,createHmac,timingSafeEqual}=require('crypto')
 const ownerKey=process.env.STUDIO_ACCESS,account=process.env.STUDIO_USER,endpoint=process.env.STUDIO_MCP
 const configured=!!(ownerKey&&account&&endpoint)
 const cookie='__Host-studio'
@@ -30,7 +30,8 @@ const server=createServer((req,res)=>{
  const key=req.headers['x-studio-key']
  if(!key)return res.writeHead(403).end()
  const clear=key==='logout'
- if(!clear&&!equal(key,ownerKey))return res.writeHead(403).end()
+ const viaLink=Date.now()<Number(process.env.STUDIO_LINK_UNTIL)&&equal(createHash('sha256').update(key).digest('hex'),process.env.STUDIO_LINK_HASH)
+ if(!clear&&!viaLink&&!equal(key,ownerKey))return res.writeHead(403).end()
  const exp=Date.now()+30*86400000
  res.setHeader('Set-Cookie',cookie+'='+(clear?'':exp+'.'+sign(exp))+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age='+(clear?0:2592000))
  return res.end('ok')
