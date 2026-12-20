@@ -31,7 +31,7 @@ createServer((req,res)=>{
  }
  res.on('close',()=>end())
  try{
- conn=new TikTokLiveConnection(id,{processInitialData:false})
+ conn=new TikTokLiveConnection(id,{processInitialData:false,enableExtendedGiftInfo:true})
  conn.on('error',()=>send('warn'))
  conn.on('disconnected',()=>end('lost'))
  conn.on('streamEnd',()=>end('finished'))
@@ -40,6 +40,21 @@ createServer((req,res)=>{
  const text=[d.comment,d.comment?.text,d.content?.text,d.content,d.text,d.message?.comment,d.message?.text,d.data?.comment].find(v=>typeof v==='string'&&v.trim())
  if(event==='chat'&&!text)return send('empty',null,name)
  send(event,event==='chat'?text.trim().slice(0,300):'',name)
+ })
+ const seenGifts=new Set()
+ conn.on('gift',d=>{
+ const gift=d.gift||{},extra=d.extendedGiftInfo||{}
+ if(Number(gift.type??extra.type??d.giftType)===1&&Number(d.repeatEnd)!==1)return
+ const id=String(d.common?.msgId||d.msgId||'')
+ if(id&&id!=='0'){
+ if(seenGifts.has(id))return
+ seenGifts.add(id)
+ if(seenGifts.size>512)seenGifts.delete(seenGifts.values().next().value)
+ }
+ const name=String(d.user?.nickname||d.user?.displayId||d.user?.uniqueId||'bạn').slice(0,50)
+ const label=String(gift.name||extra.name||d.giftName||'món quà').slice(0,80)
+ const count=Number(d.repeatCount)
+ send('gift',{label,count:Number.isSafeInteger(count)&&count>0?count:1},name)
  })
  conn.on('roomUser',d=>send('view',Number(d.viewerCount)||0))
  conn.connect().then(()=>{clearTimeout(timer);if(done)close();else send('ready')}).catch(()=>end('failed'))
