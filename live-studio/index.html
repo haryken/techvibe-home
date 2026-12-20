@@ -212,7 +212,16 @@ function privateMode(value){
  set('unlock',owner?'Đăng xuất thiết bị':'Mở khóa')
  $('auth').open=false
 }
-const authReady=fetch('/private').then(r=>r.text()).then(t=>privateMode(t==='yes')).catch(()=>privateMode(false))
+const authReady=(async()=>{
+ const ticket=new URLSearchParams(location.hash.slice(1)).get('studio')
+ if(ticket)history.replaceState(null,'',location.pathname)
+ try{
+ if(ticket)await fetch('/private',{method:'POST',headers:{'X-Studio-Key':ticket}})
+ const res=await fetch('/private',{cache:'no-store'})
+ privateMode(res.ok&&(await res.text())==='yes')
+ if(ticket&&!owner)set('notice','Liên kết đã hết hạn hoặc trình duyệt chặn cookie. Mở cấu hình riêng để đăng nhập.')
+ }catch{privateMode(false);set('notice','Không kết nối được máy chủ. Vui lòng tải lại.')}
+})()
 $('unlock').onclick=async()=>{
  await authReady
  const key=owner?'logout':val('access')
@@ -229,6 +238,7 @@ async function start(demo){
  await authReady
  if(session)return
  const user=val('user').replace(/^@/,'')
+ if(!demo&&!owner&&!user){$('auth').open=true;return set('notice','Mở liên kết riêng trên trình duyệt này để dùng mặc định hoặc nhập tài khoản TikTok.')}
  if(!demo&&!(owner&&!user)&&!/^[a-zA-Z0-9_.]{1,24}$/.test(user))return set('notice','Nhập đúng tên tài khoản TikTok.')
  if(!demo&&val('url')&&!/^wss:\/\/api\.xiaozhi\.me\/mcp\/?\?token=[^\s&#]+$/.test(val('url')))return set('notice','Kiểm tra lại điểm cuối MCP của api.xiaozhi.me.')
  const s=session={demo,abort:new AbortController(),history:[],queue:[],audio:[],members:[],names:[],next:0,read:0,sent:0,count:0,joins:0,gifts:0,time:Date.now(),last:Date.now()}
